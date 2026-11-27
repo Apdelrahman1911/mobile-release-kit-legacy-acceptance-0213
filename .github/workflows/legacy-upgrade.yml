@@ -1,0 +1,64 @@
+name: Private macOS 0.1.4 upgrade replay
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+  attestations: read
+concurrency:
+  group: legacy-014-to-0213
+  cancel-in-progress: false
+jobs:
+  replay:
+    if: github.repository == 'Apdelrahman1911/mobile-release-kit-legacy-acceptance-0213' && github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 26
+    steps:
+      - name: Require the private disposable Apple Silicon runner
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$REPOSITORY_PRIVATE" == true && "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == macOS ]]
+          [[ "$(uname -m)" == arm64 && "$(sw_vers -productVersion)" == 26.* && "$(id -u)" != 0 ]]
+          [[ ! -e "/Library/Application Support/MobileReleaseKit" && ! -e "/Applications/Mobile Release Kit.app" ]]
+          [[ ! -e "$HOME/Library/Application Support/dev.mobile-release-kit.desktop" ]]
+          work="$(mktemp -d "$RUNNER_TEMP/mrk-legacy-replay.XXXXXXXX")"
+          mkdir "$work/evidence" "$work/media"
+          printf 'MRK_REPLAY_WORK=%s\n' "$work" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Apdelrahman1911/mobile-release-kit
+          ref: 4e821384cd912562dd5e30b195e87c113bd2d09f
+          path: source
+          persist-credentials: false
+      - name: Download the exact existing attested candidate media
+        working-directory: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$(git rev-parse HEAD)" == 4e821384cd912562dd5e30b195e87c113bd2d09f ]]
+          [[ "$(git rev-parse 'HEAD^{tree}')" == 50393070e54b402a5ac1bac63e411fa1fbd1ad14 ]]
+          python3 -I -B "$GITHUB_WORKSPACE/replay.py" acquire
+      - name: Upgrade from the original signed package through macOS Installer
+        working-directory: source
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -I -B "$GITHUB_WORKSPACE/replay.py" test
+      - name: Retain bounded synthetic and native receipt evidence
+        if: ${{ !cancelled() && env.MRK_REPLAY_WORK != '' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: legacy-014-to-0213-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.MRK_REPLAY_WORK }}/evidence
+          if-no-files-found: warn
+          retention-days: 14
