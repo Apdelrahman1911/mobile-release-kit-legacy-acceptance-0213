@@ -12,9 +12,9 @@ import sys
 import zipfile
 
 REPOSITORY = "Apdelrahman1911/mobile-release-kit"
-SOURCE = "4feeced4ee513d824f8e44c50b3a340a7c39beed"
-TREE = "40c62080fe8a1ec90034508dbc2ce892f1083fb9"
-BUILD = "45996045007"
+SOURCE = "7e2b0eaa4e320f72a82468c84d4c61e322dbe7fc"
+TREE = "fb712e594936256ff1d515cfaa1d269ae4e6d9a1"
+BUILD = "46048925911"
 CARRIER = os.environ["MRK_CARRIER_RUN"]
 CARRIER_ATTEMPT = os.environ["MRK_CARRIER_ATTEMPT"]
 ARCHIVE = os.environ["MRK_FROZEN_ARTIFACT"]
