@@ -1,6 +1,23 @@
 name: Private macOS 0.1.4 upgrade replay
 on:
   workflow_dispatch:
+    inputs:
+      carrier_run:
+        description: Successful protected main carrier run for the pinned build
+        type: string
+        required: true
+      carrier_attempt:
+        description: Successful carrier attempt
+        type: string
+        required: true
+      frozen_artifact:
+        description: Attested frozen media artifact ID
+        type: string
+        required: true
+      frozen_archive_sha256:
+        description: SHA-256 of the selected GitHub artifact archive
+        type: string
+        required: true
 permissions:
   contents: read
   actions: read
@@ -13,6 +30,11 @@ jobs:
     if: github.repository == 'Apdelrahman1911/mobile-release-kit-legacy-acceptance-0213' && github.ref == 'refs/heads/main'
     runs-on: macos-26
     timeout-minutes: 26
+    env:
+      MRK_CARRIER_RUN: ${{ inputs.carrier_run }}
+      MRK_CARRIER_ATTEMPT: ${{ inputs.carrier_attempt }}
+      MRK_FROZEN_ARTIFACT: ${{ inputs.frozen_artifact }}
+      MRK_FROZEN_ARCHIVE_SHA256: ${{ inputs.frozen_archive_sha256 }}
     steps:
       - name: Require the private disposable Apple Silicon runner
         env:
@@ -35,7 +57,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Apdelrahman1911/mobile-release-kit
-          ref: 4e821384cd912562dd5e30b195e87c113bd2d09f
+          ref: 4feeced4ee513d824f8e44c50b3a340a7c39beed
           path: source
           persist-credentials: false
       - name: Download the exact existing attested candidate media
@@ -45,8 +67,8 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          [[ "$(git rev-parse HEAD)" == 4e821384cd912562dd5e30b195e87c113bd2d09f ]]
-          [[ "$(git rev-parse 'HEAD^{tree}')" == 50393070e54b402a5ac1bac63e411fa1fbd1ad14 ]]
+          [[ "$(git rev-parse HEAD)" == 4feeced4ee513d824f8e44c50b3a340a7c39beed ]]
+          [[ "$(git rev-parse 'HEAD^{tree}')" == 40c62080fe8a1ec90034508dbc2ce892f1083fb9 ]]
           python3 -I -B "$GITHUB_WORKSPACE/replay.py" acquire
       - name: Upgrade from the original signed package through macOS Installer
         working-directory: source

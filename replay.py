@@ -6,17 +6,19 @@ from pathlib import Path
 import re
 import runpy
 import shutil
+import stat
 import subprocess
 import sys
 import zipfile
 
 REPOSITORY = "Apdelrahman1911/mobile-release-kit"
-SOURCE = "4e821384cd912562dd5e30b195e87c113bd2d09f"
-TREE = "50393070e54b402a5ac1bac63e411fa1fbd1ad14"
-BUILD = "45904194634"
-CARRIER = "45913358576"
-ARCHIVE = "15162420908"
-ARCHIVE_SHA256 = "0fdf2393962fcdd6b8fa5a589a000cb5b6e9a701d6217a083f96e845f630f3d9"
+SOURCE = "4feeced4ee513d824f8e44c50b3a340a7c39beed"
+TREE = "40c62080fe8a1ec90034508dbc2ce892f1083fb9"
+BUILD = "45996045007"
+CARRIER = os.environ["MRK_CARRIER_RUN"]
+CARRIER_ATTEMPT = os.environ["MRK_CARRIER_ATTEMPT"]
+ARCHIVE = os.environ["MRK_FROZEN_ARTIFACT"]
+ARCHIVE_SHA256 = os.environ["MRK_FROZEN_ARCHIVE_SHA256"]
 PREDECESSOR = dict(sourceCommit="ac506bb3aa663b1389f21d2cc2ff4b9b21ad96e3",
                    release="macos26-arm64-desktop-04", packageVersion="0.1.4",
                    packageSha256="ed44a41a0b286ce831fe18c36e5178afbab492ce12e77aff294ce3dfaa0a4f15")
@@ -45,35 +47,59 @@ def run(*argv, **options):
     return subprocess.run(argv, capture_output=True, check=True, timeout=180, **options).stdout
 
 
+def bound_archive():
+    need(all(re.fullmatch(r"[1-9][0-9]{0,19}", value) for value in (CARRIER, ARCHIVE))
+         and re.fullmatch(r"[1-9][0-9]{0,5}", CARRIER_ATTEMPT)
+         and re.fullmatch(r"[0-9a-f]{64}", ARCHIVE_SHA256), "frozen-dispatch-selection")
+    carrier = json.loads(run("gh", "api", f"repos/{REPOSITORY}/actions/runs/{CARRIER}/attempts/{CARRIER_ATTEMPT}"))
+    need((carrier["id"], carrier["run_attempt"], carrier["head_sha"], carrier["head_commit"]["tree_id"],
+          carrier["head_branch"], carrier["event"], carrier["status"], carrier["conclusion"],
+          carrier["display_title"], carrier["path"]) ==
+         (int(CARRIER), int(CARRIER_ATTEMPT), SOURCE, TREE, "main", "workflow_dispatch", "completed",
+          "success", "macOS / local-desktop-carrier / main", ".github/workflows/desktop-macos-installed.yml"),
+         "frozen-carrier-provenance")
+    artifact = json.loads(run("gh", "api", f"repos/{REPOSITORY}/actions/artifacts/{ARCHIVE}"))
+    need(artifact["id"] == int(ARCHIVE) and artifact["expired"] is False
+         and artifact["name"] == f"macos-release-frozen-{SOURCE}-{CARRIER}-{CARRIER_ATTEMPT}"
+         and artifact["workflow_run"]["id"] == int(CARRIER) and artifact["workflow_run"]["head_sha"] == SOURCE
+         and artifact["digest"] == f"sha256:{ARCHIVE_SHA256}"
+         and 0 < artifact["size_in_bytes"] <= 1024 * 1024**2, "frozen-artifact-provenance")
+    return artifact["size_in_bytes"]
+
+
 def acquire():
     record = {"sourceCommit": SOURCE, "sourceTree": TREE, "buildRun": BUILD,
-              "carrierRun": CARRIER, "frozenArtifact": ARCHIVE, "stage": "artifact-download"}
+              "carrierRun": CARRIER, "carrierAttempt": CARRIER_ATTEMPT, "frozenArtifact": ARCHIVE,
+              "archiveSha256": ARCHIVE_SHA256, "stage": "artifact-admission"}
     try:
+        expected_size = bound_archive()
+        record["stage"] = "artifact-download"
         archive = WORK / "frozen.zip"
-        parts = sorted((INPUTS / "candidate-frozen-copy").glob("frozen.zip.part-*"))
-        if parts:
-            need([part.name for part in parts] == ["frozen.zip.part-aa", "frozen.zip.part-ab"],
-                 "staged-frozen-copy-roster")
-            join_parts(parts, archive)
-        else:
-            with archive.open("xb") as output:
-                response = subprocess.run(["gh", "api", f"repos/{REPOSITORY}/actions/artifacts/{ARCHIVE}/zip"],
-                                          stdout=output, stderr=subprocess.PIPE, timeout=180)
-            if response.returncode:
-                status = re.search(rb"\(HTTP ([0-9]{3})\)", response.stderr)
-                record["downloadStatus"] = status.group(1).decode("ascii") if status else "unavailable"
-            need(response.returncode == 0, "frozen-archive-download")
-        need(digest(archive) == ARCHIVE_SHA256, "frozen-archive-sha256")
+        with archive.open("xb") as output:
+            subprocess.run(["gh", "api", f"repos/{REPOSITORY}/actions/artifacts/{ARCHIVE}/zip"], stdout=output,
+                           stderr=subprocess.PIPE, timeout=180, check=True)
+        need(archive.stat().st_size == expected_size and digest(archive) == ARCHIVE_SHA256, "frozen-archive-sha256")
         names = (*release["image_names"]("0.2.13"), "RELEASE-MANIFEST.json", "SHA256SUMS")
         with zipfile.ZipFile(archive) as zipped:
             need(len(zipped.namelist()) == len(names) and set(zipped.namelist()) == set(names),
                  "frozen-archive-roster")
-            zipped.extractall(MEDIA, members=names)
+            for entry in zipped.infolist():
+                limit = release["IMAGE_LIMIT"] if entry.filename.endswith(".dmg") else release["DESCRIPTOR_LIMIT"]
+                need(not entry.is_dir() and stat.S_IFMT(entry.external_attr >> 16) in (0, stat.S_IFREG)
+                     and 0 < entry.file_size <= limit, "frozen-archive-entry")
+                with zipped.open(entry) as source, (MEDIA / entry.filename).open("xb") as output:
+                    shutil.copyfileobj(source, output)
         record["stage"] = "frozen-package-and-attestation-admission"
         manifest = release["verify_frozen"](MEDIA, SOURCE, TREE, BUILD, CARRIER)
+        need(manifest["carrierAttempt"] == CARRIER_ATTEMPT, "frozen-carrier-attempt")
+        invocation = f"https://github.com/{REPOSITORY}/actions/runs/{CARRIER}/attempts/{CARRIER_ATTEMPT}"
         for name in names:
-            run("gh", "attestation", "verify", str(MEDIA / name), "--repo", REPOSITORY, "--source-ref", "refs/heads/main",
-                "--source-digest", SOURCE, "--deny-self-hosted-runners", "--signer-workflow", release["SIGNER_WORKFLOW"])
+            report = json.loads(run("gh", "attestation", "verify", str(MEDIA / name), "--repo", REPOSITORY,
+                                    "--source-ref", "refs/heads/main", "--source-digest", SOURCE,
+                                    "--deny-self-hosted-runners", "--signer-workflow", release["SIGNER_WORKFLOW"],
+                                    "--format", "json"))
+            need(any(item["verificationResult"]["statement"]["predicate"]["runDetails"]["metadata"]["invocationId"]
+                     == invocation for item in report), "frozen-attestation-invocation")
         install = release["inspect_image"](MEDIA / names[0], "Install")
         remove = release["inspect_image"](MEDIA / names[1], "Remove")
         release["package_identities"](install, remove, source=SOURCE, release=manifest["release"], version=manifest["version"])
@@ -82,7 +108,7 @@ def acquire():
         record.update(stage="frozen-assets-verified", manifestSha256=digest(MEDIA / "RELEASE-MANIFEST.json"),
                       installSha256=manifest["packages"]["Install.pkg"]["sha256"],
                       removeSha256=manifest["packages"]["Remove.pkg"]["sha256"])
-    except (OSError, ValueError, subprocess.SubprocessError, update["Failed"]) as error:
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError, update["Failed"]) as error:
         record["failureCategory"] = type(error).__name__
         print("Private verification stopped at " + record["stage"], flush=True)
         raise
@@ -145,6 +171,9 @@ def run_upgrade():
         manifest = json.loads((MEDIA / "RELEASE-MANIFEST.json").read_bytes())
         frozen = json.loads((EVIDENCE / "FROZEN.json").read_bytes())
         need(frozen["stage"] == "frozen-assets-verified" and
+             (frozen["sourceCommit"], frozen["sourceTree"], frozen["buildRun"], frozen["carrierRun"],
+              frozen["carrierAttempt"], frozen["frozenArtifact"], frozen["archiveSha256"]) ==
+             (SOURCE, TREE, BUILD, CARRIER, CARRIER_ATTEMPT, ARCHIVE, ARCHIVE_SHA256) and
              frozen["manifestSha256"] == digest(MEDIA / "RELEASE-MANIFEST.json"), "frozen-provenance")
         result["frozenRelease"] = frozen
         result["hostOS"] = run("/usr/bin/sw_vers", "-productVersion").decode().strip()
