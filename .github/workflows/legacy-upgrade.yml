@@ -1,4 +1,4 @@
-name: Private macOS 0.1.4 upgrade replay
+name: Public macOS 0.1.4 upgrade replay
 on:
   workflow_dispatch:
     inputs:
@@ -36,14 +36,14 @@ jobs:
       MRK_FROZEN_ARTIFACT: ${{ inputs.frozen_artifact }}
       MRK_FROZEN_ARCHIVE_SHA256: ${{ inputs.frozen_archive_sha256 }}
     steps:
-      - name: Require the private disposable Apple Silicon runner
+      - name: Require a public disposable Apple Silicon runner
         env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
           REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
         run: |
           set -euo pipefail
           umask 077
-          [[ "$REPOSITORY_PRIVATE" == true && "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == macOS ]]
+          [[ "$REPOSITORY_PRIVATE" == false && "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == macOS ]]
           [[ "$(uname -m)" == arm64 && "$(sw_vers -productVersion)" == 26.* && "$(id -u)" != 0 ]]
           [[ ! -e "/Library/Application Support/MobileReleaseKit" && ! -e "/Applications/Mobile Release Kit.app" ]]
           [[ ! -e "$HOME/Library/Application Support/dev.mobile-release-kit.desktop" ]]
