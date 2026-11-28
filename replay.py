@@ -1,4 +1,4 @@
-"""Exercise the original signed packages on a fresh private GitHub Actions host."""
+"""Exercise the original signed packages on a fresh public GitHub Actions host."""
 
 import json
 import os
@@ -9,6 +9,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import time
 import zipfile
 
 REPOSITORY = "Apdelrahman1911/mobile-release-kit"
@@ -161,13 +162,35 @@ def candidate(manifest):
     return folder
 
 
+def settle_legacy_carriers(steps):
+    """Complete a normal detach after Installer releases its read-only input."""
+    outcomes = {}
+    for role in ("previous", "downgrade"):
+        mount = Path("/Volumes") / f"MRK-Update-{role}"
+        for attempt in range(4):
+            if not mount.exists():
+                break
+            command, row = update["run"](["/usr/bin/hdiutil", "detach", str(mount)], 45)
+            steps.append(dict(row, role=role, phase="legacy-carrier-cleanup"))
+            if command.returncode == 0:
+                break
+            if "Resource busy" not in command.stderr:
+                break
+            if attempt < 3:
+                time.sleep(2)
+        outcomes[role] = not mount.exists()
+    return outcomes
+
+
 def run_upgrade():
     result = {"passed": False, "mode": "direct-0.1.4-to-0.2.13", "predecessor": PREDECESSOR}
     steps = []
     stage = "fixture-admission"
     try:
         need(not update["STATE"].exists() and not update["USER_DATA"].exists() and
-             not Path("/Applications/Mobile Release Kit.app").exists(), "runner-not-fresh")
+             not Path("/Applications/Mobile Release Kit.app").exists() and
+             all(not (Path("/Volumes") / f"MRK-Update-{role}").exists()
+                 for role in ("previous", "downgrade")), "runner-not-fresh")
         manifest = json.loads((MEDIA / "RELEASE-MANIFEST.json").read_bytes())
         frozen = json.loads((EVIDENCE / "FROZEN.json").read_bytes())
         need(frozen["stage"] == "frozen-assets-verified" and
@@ -228,6 +251,9 @@ def run_upgrade():
         result["dataPreservedAfterLaunch"] = all(data.get(key) == value for key, value in seeded.items())
         result["credentialPreservedAfterLaunch"] = update["update_credential_matches"](credential)
         need(result["dataPreservedAfterLaunch"] and result["credentialPreservedAfterLaunch"], "launch-fixture-preservation")
+        stage = "media-cleanup"
+        result["legacyCarrierDetached"] = settle_legacy_carriers(steps)
+        need(all(result["legacyCarrierDetached"].values()), "legacy-carrier-cleanup")
         stage = "verified"
         result["passed"] = True
     except (OSError, ValueError, KeyError, subprocess.SubprocessError, update["Failed"]) as error:
