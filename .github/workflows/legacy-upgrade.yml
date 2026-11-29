@@ -57,7 +57,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Apdelrahman1911/mobile-release-kit
-          ref: 40cb526bab5fa275cf1cfa87240af809ec421e7c
+          ref: c1c5af9ace667778812136dd8f2fe0bb3324469f
           path: source
           persist-credentials: false
       - name: Download the exact existing attested candidate media
@@ -67,8 +67,8 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          [[ "$(git rev-parse HEAD)" == 40cb526bab5fa275cf1cfa87240af809ec421e7c ]]
-          [[ "$(git rev-parse 'HEAD^{tree}')" == daa61b81d28558607705bcac1cc85196bae3cff3 ]]
+          [[ "$(git rev-parse HEAD)" == c1c5af9ace667778812136dd8f2fe0bb3324469f ]]
+          [[ "$(git rev-parse 'HEAD^{tree}')" == abc9e6a2a0c2b9fa4e66d0e03ccb88558df43105 ]]
           python3 -I -B "$GITHUB_WORKSPACE/replay.py" acquire
       - name: Upgrade from the original signed package through macOS Installer
         working-directory: source
