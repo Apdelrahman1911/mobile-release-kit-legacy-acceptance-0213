@@ -27,7 +27,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   replay:
-    if: github.repository == 'Apdelrahman1911/mobile-release-kit-legacy-acceptance-0213' && github.ref == 'refs/heads/main'
+    if: github.repository == 'Apdelrahman1911/mobile-release-kit-legacy-acceptance-0213' && github.ref == 'refs/heads/main' && github.actor == 'Apdelrahman1911' && github.event_name == 'workflow_dispatch'
     runs-on: macos-26
     timeout-minutes: 26
     env:
@@ -68,7 +68,7 @@ jobs:
           set -euo pipefail
           umask 077
           [[ "$(git rev-parse HEAD)" == 40cb526bab5fa275cf1cfa87240af809ec421e7c ]]
-          [[ "$(git rev-parse 'HEAD^{tree}')" == d327075ed405f811834cd8c5818cf59d33ffd0ed ]]
+          [[ "$(git rev-parse 'HEAD^{tree}')" == daa61b81d28558607705bcac1cc85196bae3cff3 ]]
           python3 -I -B "$GITHUB_WORKSPACE/replay.py" acquire
       - name: Upgrade from the original signed package through macOS Installer
         working-directory: source
