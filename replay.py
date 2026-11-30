@@ -13,9 +13,9 @@ import time
 import zipfile
 
 REPOSITORY = "Apdelrahman1911/mobile-release-kit"
-SOURCE = "c1c5af9ace667778812136dd8f2fe0bb3324469f"
-TREE = "abc9e6a2a0c2b9fa4e66d0e03ccb88558df43105"
-BUILD = "46239262390"
+SOURCE = "511c6b6d11e88f7aacc290b5df3d13d46da372f9"
+TREE = "e4f41fb0dc546924e1c286b9e335bddf7347292f"
+BUILD = "46289878401"
 CARRIER = os.environ["MRK_CARRIER_RUN"]
 CARRIER_ATTEMPT = os.environ["MRK_CARRIER_ATTEMPT"]
 ARCHIVE = os.environ["MRK_FROZEN_ARTIFACT"]
